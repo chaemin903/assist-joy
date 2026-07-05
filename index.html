@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>불편한 마우스 체험</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  :root {
+    --bg: #0f1115;
+    --panel: #191d26;
+    --line: #2a3040;
+    --text: #e8ebf0;
+    --sub: #97a0b3;
+    --accent: #4f8cff;
+    --good: #3ecf8e;
+    --box: #c77dff;
+    --bad: #ff5d6c;
+    --warn: #ffb020;
+    --path: #303748;
+    --pathhi: #4f8cff;
+    --beige-bg: #f4ecd8;
+    --beige-card: #fdf8ec;
+    --beige-text: #4a4030;
+    --beige-sub: #8a7c60;
+    --beige-line: #e4d9bd;
+  }
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  .screen { position: absolute; inset: 0; display: none; flex-direction: column; }
+  .screen.active { display: flex; }
+
+  /* ---- 공통 UI ---- */
+  .center { align-items: center; justify-content: center; text-align: center; padding: 24px; }
+  h1 { font-size: 26px; line-height: 1.35; margin-bottom: 14px; }
+  h2 { font-size: 20px; margin-bottom: 10px; }
+  p.lead { color: var(--sub); font-size: 15px; line-height: 1.6; max-width: 460px; margin-bottom: 26px; }
+  .btn {
+    background: var(--accent); color: #fff; border: none; border-radius: 12px;
+    padding: 15px 26px; font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .stack { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 360px; }
+
+  /* ---- 미션 화면 ---- */
+  .hud {
+    display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px;
+    z-index: 5;
+  }
+  .hud .title { font-weight: 700; }
+  .hud .metrics { margin-left: auto; color: var(--sub); display: flex; gap: 14px; }
+  .hud .metrics b { color: var(--text); }
+  .stage { position: relative; flex: 1; overflow: hidden; cursor: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* 가상 커서 */
+  #vcursor {
+    position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px;
+    pointer-events: none; z-index: 4;
+  }
+  #vcursor::before {
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    border: 2px solid var(--accent); background: rgba(79,140,255,0.18);
+  }
+  #vcursor::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px;
+    margin: -2px 0 0 -2px; background: var(--accent); border-radius: 50%;
+  }
+  #vcursor.grab::before { border-color: var(--warn); background: rgba(255,176,32,0.25); }
+  .target-btn {
+    position: absolute; z-index: 3; background: var(--good); color: #06281c;
+    border: none; border-radius: 8px; font-weight: 700; font-size: 12px;
+    display: none; align-items: center; justify-content: center; pointer-events: none;
+    text-align: center; line-height: 1.1;
+  }
+  .toast {
+    position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%);
+    background: rgba(0,0,0,0.72); color: #fff; padding: 8px 16px; border-radius: 20px;
+    font-size: 13px; z-index: 6; opacity: 0; transition: opacity .2s; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; }
+  .clickbar {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--panel); border-top: 1px solid var(--line);
+    display: flex; gap: 10px; z-index: 5;
+  }
+  #actionBtn { flex: 1; }
+  #hint { font-size: 12px; color: var(--sub); text-align: center; padding: 6px 16px 0; }
+
+  /* ---- 결과 화면 ---- */
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px; width: 100%; max-width: 460px; margin-bottom: 14px; text-align: left;
+  }
+  .row { display: flex; justify-content: space-between; padding: 8px 0 2px; font-size: 14px; }
+  .row .v { font-weight: 700; }
+  .row .v.warn { color: var(--bad); }
+  .note { font-size: 12px; color: var(--sub); margin: 0 0 4px; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+  .bar > span { display: block; height: 100%; background: var(--bad); }
+  .scroll { flex: 1; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; align-items: center; }
+  .badge { display:inline-block; background:rgba(79,140,255,.15); color:var(--accent); font-size:12px; padding:4px 10px; border-radius:20px; margin-bottom:14px; }
+  .quote { font-size: 15px; line-height: 1.7; color: var(--text); }
+  .muted { color: var(--sub); font-size: 13px; margin-top: 6px; text-align: center; }
+  .card .quote { margin: 0; }
+  .card p.d { font-size: 13.5px; line-height: 1.65; color: var(--sub); margin: 0 0 10px; }
+  .card p.d:last-child { margin-bottom: 0; }
+  .card p.d b { color: var(--text); }
+  .photo {
+    width: 100%; max-width: 460px; min-height: 200px; margin-bottom: 14px;
+    background: var(--panel); border: 2px dashed var(--line); border-radius: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; color: var(--sub); font-size: 14px; gap: 6px;
+  }
+  .photo img { max-width: 100%; border-radius: 12px; display: block; }
+  .photo small { color: #4a5568; font-size: 12px; }
+
+  /* ---- 설명 화면 (밝고 편안·깔끔, 살짝 아이보리) ---- */
+  .explain { background: #faf6ec; color: #3d3a30; }
+  .explain .scroll { padding: 28px 22px 24px; }
+  .explain .badge { background: #f0e7d2; color: #a37e2c; }
+  .explain h2 { color: #2a271f; letter-spacing: -0.2px; }
+  .explain #pSummary { font-size: 23px; }
+  .explain .muted { color: #8a8270; }
+  .explain .card {
+    background: #fffdf6; border: 1px solid #efe8d8; border-radius: 16px;
+    box-shadow: 0 6px 20px rgba(120,100,60,.08); padding: 20px;
+  }
+  .explain .card h2 { color: #2a271f; font-size: 16px; margin-bottom: 12px; }
+  .explain .card .quote { color: #43402f; font-size: 15.5px; line-height: 1.75; }
+  .explain .card p.d {
+    color: #5f5947; font-size: 14px; line-height: 1.7;
+    padding-left: 14px; border-left: 3px solid #e7dcc0; margin-bottom: 14px;
+  }
+  .explain .card p.d:last-child { margin-bottom: 0; }
+  .explain .card p.d b { color: #2a271f; }
+  .explain .btn { box-shadow: 0 6px 18px rgba(47,107,224,.24); }
+
+  /* ---- 제품 소개 (밝은 베이지) ---- */
+  .product { background: var(--beige-bg); color: var(--beige-text); }
+  .product .prod-head { padding: 22px 24px 8px; text-align: center; }
+  .product .prod-head h2 { color: var(--beige-text); margin-bottom: 6px; }
+  .product .prod-head p { color: var(--beige-sub); font-size: 14px; max-width: 460px; margin: 0 auto; line-height: 1.5; }
+  .product .prod-foot { padding: 12px 24px calc(14px + env(safe-area-inset-bottom)); text-align: center; }
+  .product .hintline { color: var(--beige-sub); font-size: 13px; margin-bottom: 12px; }
+  .product .btn.ghost { color: var(--beige-text); border-color: var(--beige-line); }
+  .marquee { position: relative; flex: 1; min-height: 480px; overflow: visible; }
+  .bubble { position: absolute; width: var(--d, 190px); animation: floaty 5s ease-in-out infinite; }
+  .bubble:hover, .bubble:focus-within { animation-play-state: paused; z-index: 20 !important; }
+  .bubble .circle {
+    width: var(--d, 190px); height: var(--d, 190px); border-radius: 50%; overflow: hidden; cursor: pointer;
+    border: 6px solid #fff; box-shadow: 0 12px 30px rgba(90,70,30,.22);
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #cbb68a, #a98f66); color: #fff; font-weight: 700; font-size: 16px;
+    transition: transform .28s ease, box-shadow .28s ease;
+  }
+  .bubble .circle img { width: 100%; height: 100%; object-fit: cover; }
+  .bubble .circle .ph { font-size: 15px; font-weight: 700; text-align: center; line-height: 1.4; opacity: .95; }
+  .bubble:hover .circle, .bubble:focus-within .circle { transform: scale(1.12); box-shadow: 0 22px 46px rgba(90,70,30,.36); }
+  .bubble .tip {
+    position: absolute; top: calc(var(--d, 190px) + 22px); left: 50%; width: 440px; max-width: 88vw;
+    transform: translate(-50%, 8px);
+    background: var(--beige-card); color: var(--beige-text);
+    border: 1px solid var(--beige-line); border-radius: 12px; padding: 14px 16px;
+    font-size: 14.5px; line-height: 1.62; box-shadow: 0 12px 28px rgba(90,70,30,.24);
+    opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 2;
+    cursor: text; white-space: pre-wrap;
+  }
+  .bubble .tip:empty::before { content: attr(data-ph); color: #b3a582; }
+  .bubble .tip:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bubble:hover .tip, .bubble:focus-within .tip { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .bubble.tip-up .tip { top: auto; bottom: calc(var(--d, 190px) + 22px); transform: translate(-50%, -8px); }
+  .bubble.tip-up:hover .tip, .bubble.tip-up:focus-within .tip { transform: translate(-50%, 0); }
+  @keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- 시작 -->
+  <section id="s-start" class="screen center active">
+    <div class="badge">공감 체험 · Empathy Simulator</div>
+    <h1>불편한 마우스<br>체험하기</h1>
+    <p class="lead">손의 미세한 조작이 어려운 분들은 마우스 포인터를 다루는 것부터가 도전입니다.
+      이 체험에서는 커서가 <b>떨리고, 늦게 따라오고, 갑자기 튀어 오릅니다.</b>
+      네 가지 임무를 직접 해보세요.</p>
+    <div class="stack">
+      <button class="btn" onclick="Game.startMission(0)">체험 시작</button>
+    </div>
+  </section>
+
+  <!-- 미션 -->
+  <section id="s-mission" class="screen">
+    <div class="hud">
+      <span class="title" id="mTitle">미션</span>
+      <span class="metrics">
+        <span>시간 <b id="mTime">0.0s</b></span>
+        <span><span id="mExtraLabel">실패</span> <b id="mExtra">0</b></span>
+      </span>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="canvas"></canvas>
+      <button class="target-btn" id="targetBtn">확인</button>
+      <div id="vcursor" style="left:50%; top:50%;"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+    <div id="hint">화면을 드래그해 커서를 움직이세요</div>
+    <div class="clickbar">
+      <button class="btn" id="actionBtn">클릭</button>
+      <button class="btn ghost" onclick="Game.restartMission()">다시</button>
+    </div>
+  </section>
+
+  <!-- 결과 분석 -->
+  <section id="s-results" class="screen">
+    <div class="scroll">
+      <div class="badge">체험 완료 🎉 · 결과 분석</div>
+      <h2 id="rHeadline">당신의 조작 기록</h2>
+      <p class="muted" style="margin-bottom:18px;">일반적인 조작 대비 얼마나 더 힘들었는지 보여줍니다.</p>
+      <div id="rCards"></div>
+      <div class="stack" style="margin-top:8px;">
+        <button class="btn" onclick="Game.gotoPurpose()">그런데, 왜 이렇게 불편했을까요? →</button>
+      </div>
+      <p class="muted" id="rSync" style="margin-top:14px;">&nbsp;</p>
+    </div>
+  </section>
+
+  <!-- 소개글: 취지 + 결과 서술 + 장애 설명 -->
+  <section id="s-purpose" class="screen explain">
+    <div class="scroll">
+      <div class="badge">이 체험의 이유</div>
+      <h2 id="pSummary">많이 답답하셨나요?</h2>
+      <p class="muted" id="pResultLine" style="margin-bottom:20px;">&nbsp;</p>
+
+      <div class="card">
+        <p class="quote">방금 겪으신 이 답답함은 <b>미세한 손 조작이 어려운 분들</b>의
+          하루 중 아주 짧은 한 조각일 뿐입니다. 당신은 잠시 뒤 이 화면을 벗어나면 되지만,
+          누군가에게는 <b>매일 반복되는 일상</b>입니다.</p>
+      </div>
+
+      <div class="card">
+        <h2 style="font-size:16px;">이런 어려움을 겪는 분들</h2>
+        <p class="d"><b>지체장애</b> — 손·팔 등의 기능에 제한이 있어 버튼 누르기, 글쓰기,
+          물건 집기 같은 미세한 동작이 어려울 수 있습니다.</p>
+        <p class="d"><b>뇌병변장애</b> — 뇌 손상으로 인해 손 떨림, 경직, 협응의 어려움 등이
+          나타나 미세한 손 조작이 어려울 수 있습니다.</p>
+        <p class="d"><b>근육질환·신경계 질환</b> — 근력이 약하거나 손의 움직임을 조절하기
+          어려워 정교한 작업이 힘들 수 있습니다.</p>
+        <p class="d"><b>손·상지의 절단 또는 기능장애</b> — 손의 일부 또는 전체 기능이
+          제한되어 미세한 조작이 어려울 수 있습니다.</p>
+      </div>
+
+      <div class="card">
+        <h2 style="font-size:16px;">이 체험을 만든 이유</h2>
+        <p class="quote">누구나 당연하게 여기는 '클릭 한 번', '버튼 하나 누르기'가
+          누군가에겐 큰 도전입니다. 이 체험은 그 불편을 잠시 나눠 느껴보고,
+          <b>더 다루기 쉬운 도구</b>가 왜 필요한지 함께 생각하기 위해 만들었습니다.</p>
+      </div>
+
+      <div class="stack">
+        <button class="btn" onclick="Game.gotoProduct()">그래서 우리가 만든 것 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 제품 소개: 원형 사진이 흐르고, 커서를 대면 멈추며 기능 표시 -->
+  <section id="s-product" class="screen product">
+    <div class="prod-head">
+      <div class="badge">제품 소개</div>
+      <h2>ASSIST JOY</h2>
+      <p>미세한 손 조작이 어려워도 쉽게 쓸 수 있도록 만든 조이스틱형 마우스입니다.</p>
+    </div>
+    <div class="marquee" id="marquee"></div>
+    <div class="prod-foot">
+      <p class="hintline">원형 사진에 마우스를 올리면 멈추고, 설명란을 눌러 기능을 직접 입력할 수 있습니다.</p>
+      <div class="stack" style="margin:0 auto;">
+        <button class="btn ghost" onclick="Game.reset()">처음으로 · 다시 체험하기</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================
+   1) 왜곡 커서 엔진 — 입력(raw) → 물리/노이즈 → 표시 좌표
+   ========================================================= */
+const Distort = (() => {
+  // 기본 파라미터 (난이도를 낮춰 '가능하지만 답답한' 수준으로 조정)
+  const DEFAULT = {
+    stiffness: 9,     // 목표로 당기는 힘 (낮출수록 굼뜨고 어긋남)
+    damping: 3.7,     // 감쇠 (낮출수록 목표를 지나쳐 출렁임 = 오버슈트)
+    tremorAmp: 7,     // 떨림 진폭(px) — 멈춰 있어도 계속 떨림
+    tremorFreq: 13,   // 떨림 빈도
+    jumpChance: 0.009,// 프레임당 급발진 확률 (갑자기 확 튐)
+    jumpForce: 680,   // 급발진 세기
+    driftAmp: 18,     // 저주파 흔들림 (큰 손떨림처럼 서서히 벗어남)
+  };
+  const P = Object.assign({}, DEFAULT);
+  let raw = {x:0,y:0}, cur = {x:0,y:0}, vel = {x:0,y:0};
+  let t = 0, ph1 = Math.random()*99, ph2 = Math.random()*99;
+
+  function set(l){ Object.assign(P, DEFAULT, l||{}); }
+  function reset(x,y){ raw={x,y}; cur={x,y}; vel={x:0,y:0}; }
+  function setTarget(x,y){ raw.x=x; raw.y=y; }
+
+  function step(dt){
+    t += dt;
+    const ax = (raw.x - cur.x) * P.stiffness - vel.x * P.damping;
+    const ay = (raw.y - cur.y) * P.stiffness - vel.y * P.damping;
+    vel.x += ax * dt; vel.y += ay * dt;
+    if (Math.random() < P.jumpChance){
+      const a = Math.random()*Math.PI*2;
+      vel.x += Math.cos(a)*P.jumpForce; vel.y += Math.sin(a)*P.jumpForce;
+    }
+    cur.x += vel.x * dt; cur.y += vel.y * dt;
+    const tremorX = Math.sin(t*P.tremorFreq + ph1)*P.tremorAmp + Math.sin(t*2.1+ph1)*P.driftAmp;
+    const tremorY = Math.cos(t*P.tremorFreq*1.1 + ph2)*P.tremorAmp + Math.cos(t*1.7+ph2)*P.driftAmp;
+    return { x: cur.x + tremorX, y: cur.y + tremorY };
+  }
+  return { set, reset, setTarget, step };
+})();
+
+/* =========================================================
+   2) 게임/미션 컨트롤러
+   ========================================================= */
+const Game = (() => {
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const vcur = document.getElementById('vcursor');
+  const targetBtn = document.getElementById('targetBtn');
+  const toastEl = document.getElementById('toast');
+  const actionBtn = document.getElementById('actionBtn');
+  const hintEl = document.getElementById('hint');
+
+  let W=0, H=0, dpr=1;
+  let display = {x:0,y:0};
+  let running = false, lastT = 0, missionIdx = 0, startTime = 0;
+
+  // 미션 정의 (순서대로 진행)
+  const MISSIONS = [
+    { id:'click', title:'미션 1 · 작은 「확인」 버튼 누르기', extraLabel:'빗나감',
+      action:'클릭', hint:'커서를 「확인」에 맞추고 클릭하세요 (모바일은 드래그 후 아래 버튼)',
+      distort:{} },
+    { id:'doubleclick', title:'미션 2 · 빠르게 두 번 클릭', extraLabel:'실패',
+      action:'클릭', hint:'「확인」 위에서 빠르게 두 번 클릭하세요',
+      distort:{} },
+    { id:'drag', title:'미션 3 · 상자를 목표 칸에 끌어다 놓기', extraLabel:'놓침',
+      action:'—', hint:'상자를 누른 채로 끌어 칸에 놓으세요 (손을 떼면 그 자리에 떨어져요)',
+      distort:{ jumpChance:0.010 } },
+    { id:'path', title:'미션 4 · 길을 따라가 「도착」 누르기', extraLabel:'이탈',
+      action:'도착', hint:'출발점에서 시작해, 도착점 위에서 「도착」을 눌러 완료하세요',
+      distort:{ tremorAmp:5, driftAmp:10, jumpChance:0.0018, jumpForce:320 } },
+  ];
+
+  // 측정 지표
+  const EMPTY_STATS = () => ({
+    click:{time:0, miss:0}, doubleclick:{time:0, fail:0},
+    drag:{time:0, drop:0}, path:{time:0, off:0, offMs:0}
+  });
+  let stats = EMPTY_STATS();
+
+  // 미션별 상태
+  let btnRect=null, pathData=null, dragData=null, dcData=null;
+
+  function resize(){
+    const r = stage.getBoundingClientRect();
+    W = r.width; H = r.height; dpr = window.devicePixelRatio || 1;
+    canvas.width = W*dpr; canvas.height = H*dpr;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  window.addEventListener('resize', () => {
+    if(running){ resize(); }
+    // 제품 화면이 열려 있으면 창 크기에 맞춰 사진을 다시 가운데로 배치
+    if(document.getElementById('s-product').classList.contains('active')){
+      clearTimeout(window._prodResize);
+      window._prodResize = setTimeout(startProduct, 120);
+    }
+  });
+
+  function show(id){
+    document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  }
+  function toast(msg){ toastEl.textContent=msg; toastEl.classList.add('show');
+    clearTimeout(toast._t); toast._t=setTimeout(()=>toastEl.classList.remove('show'),950); }
+  function setExtra(v){ document.getElementById('mExtra').textContent=v; }
+  function setAction(label){
+    actionBtn.textContent = label;
+    actionBtn.disabled = (label==='—');
+  }
+
+  /* ---- 미션 시작/배치 ---- */
+  function startMission(idx){
+    missionIdx = idx;
+    const m = MISSIONS[idx];
+    show('s-mission');
+    document.getElementById('mTitle').textContent = m.title;
+    document.getElementById('mExtraLabel').textContent = m.extraLabel;
+    setExtra(0);
+    setAction(m.action);
+    hintEl.textContent = m.hint;
+    vcur.classList.remove('grab');
+    requestAnimationFrame(() => {          // 레이아웃 후 크기 측정
+      resize();
+      Distort.set(m.distort);
+      Distort.reset(W/2, H/2);
+      display = {x:W/2, y:H/2};
+      layoutMission();
+      startTime = performance.now();
+      running = true; lastT = performance.now();
+      requestAnimationFrame(loop);
+    });
+  }
+  function restartMission(){ startMission(missionIdx); }
+
+  function layoutMission(){
+    const id = MISSIONS[missionIdx].id;
+    targetBtn.style.display='none'; btnRect=null; pathData=null; dragData=null; dcData=null;
+
+    if (id==='click' || id==='doubleclick'){
+      const size = 40;                     // 정밀 조작이 어렵도록 더 작은 버튼
+      const bx = 40 + Math.random()*(W-80-size);
+      const by = 40 + Math.random()*(H-80-size);
+      btnRect = { x:bx, y:by, w:size, h:size };
+      targetBtn.textContent = (id==='doubleclick') ? '2번!' : '확인';
+      targetBtn.style.display='flex';
+      targetBtn.style.left=bx+'px'; targetBtn.style.top=by+'px';
+      targetBtn.style.width=size+'px'; targetBtn.style.height=size+'px';
+      if(id==='doubleclick') dcData = { lastT:0 };
+    }
+    else if (id==='drag'){
+      const s=46, zs=74;
+      dragData = {
+        obj:{ cx: W*0.20, cy: H*0.28, size:s },
+        zone:{ cx: W*0.78, cy: H*0.70, size:zs },
+        grabbed:false, placed:false
+      };
+    }
+    else if (id==='path'){
+      const pts=[], n=6, mX=48;
+      for(let i=0;i<=n;i++){
+        const x = mX + (W-2*mX)*(i/n);
+        let y = H*0.5 + Math.sin(i*1.3+1)*(H*0.26)*(i%2?1:-1)*0.6 + (i? (Math.random()*30-15):0);
+        pts.push({x, y: Math.max(60, Math.min(H-110, y))});
+      }
+      let total=0; const cum=[0];
+      for(let i=1;i<pts.length;i++){ total+=dist(pts[i-1],pts[i]); cum.push(total); }
+      pathData = { pts, cum, total, band:32, started:false, wasOff:false, offMs:0, flashUntil:0, prog:0, atEnd:false };
+    }
+  }
+
+  /* ---- 입력 (마우스 + 터치 통합) ---- */
+  function pointFromEvent(e){
+    const r = stage.getBoundingClientRect();
+    const t = e.touches && e.touches[0] ? e.touches[0] : e;
+    return { x: t.clientX - r.left, y: t.clientY - r.top };
+  }
+  let held=false;   // 마우스/터치 버튼이 눌린 상태
+  function setTargetFromEvent(e){ const p=pointFromEvent(e); Distort.setTarget(p.x,p.y); }
+  function isDrag(){ return running && MISSIONS[missionIdx].id==='drag'; }
+  // 마우스: 버튼 없이도 손 방향대로 커서가 따라옴
+  function onMoveEvent(e){
+    setTargetFromEvent(e);
+    // 상자 미션: 누른 채로 커서가 상자 위를 지나면 잡힘
+    if(held && isDrag() && dragData && !dragData.grabbed) dragDown();
+  }
+  function onDownEvent(e){
+    e.preventDefault(); setTargetFromEvent(e); held=true;
+    if(isDrag()) dragDown();      // 누르는 순간 상자 위면 바로 잡힘
+    else onAction();              // 클릭·더블클릭·길 미션은 누름이 곧 실행
+  }
+  function onUpEvent(){ held=false; if(isDrag()) dragUp(); }   // 손 떼면 그 자리에 놓기
+  stage.addEventListener('mousemove', onMoveEvent);
+  stage.addEventListener('mousedown', onDownEvent);
+  window.addEventListener('mouseup', onUpEvent);
+  // 터치(모바일)
+  stage.addEventListener('touchstart', onDownEvent, {passive:false});
+  stage.addEventListener('touchmove', (e)=>{ e.preventDefault(); onMoveEvent(e); }, {passive:false});
+  window.addEventListener('touchend', onUpEvent);
+
+  actionBtn.addEventListener('click', onAction);
+
+  function onAction(){
+    if(!running) return;
+    const id = MISSIONS[missionIdx].id;
+    if(id==='click') doClick();
+    else if(id==='doubleclick') doDoubleClick();
+    else if(id==='path') doPath();
+  }
+
+  function overBtn(pad){
+    return btnRect &&
+      display.x>=btnRect.x-pad && display.x<=btnRect.x+btnRect.w+pad &&
+      display.y>=btnRect.y-pad && display.y<=btnRect.y+btnRect.h+pad;
+  }
+  function overCenter(o, pt, pad){
+    return Math.abs(pt.x-o.cx)<=o.size/2+pad && Math.abs(pt.y-o.cy)<=o.size/2+pad;
+  }
+
+  function doClick(){
+    if(overBtn(4)){ succeed(); }
+    else { stats.click.miss++; setExtra(stats.click.miss); toast('빗나갔어요'); }
+  }
+  function doDoubleClick(){
+    const now = performance.now();
+    if(!overBtn(4)){ stats.doubleclick.fail++; setExtra(stats.doubleclick.fail); toast('버튼을 벗어났어요'); dcData.lastT=0; return; }
+    if(dcData.lastT && (now-dcData.lastT)<=380){ dcData.lastT=0; succeed(); return; }
+    if(dcData.lastT) { stats.doubleclick.fail++; setExtra(stats.doubleclick.fail); } // 이전 클릭이 너무 느려 만료
+    dcData.lastT = now; toast('한 번 더 빠르게!');
+  }
+  function doPath(){
+    const d=pathData; if(!d) return;
+    const end=d.pts[d.pts.length-1];
+    if(!d.started){ toast('먼저 출발점에서 시작하세요'); return; }
+    const onEnd = dist(display,end)<40;
+    const onPath = distToPath(display, d.pts) <= d.band;
+    if(onEnd && onPath && d.prog>=0.95){ succeed(); return; }
+    if(onEnd && d.prog<0.95){ toast('길을 따라 끝까지 온 뒤에 눌러야 해요'); return; }
+    toast('도착 지점 위에서 눌러야 완료돼요');
+  }
+  function dragDown(){   // 누르는 순간(또는 누른 채 지날 때) 상자 위면 잡음
+    const d=dragData; if(!d || d.placed || d.grabbed) return;
+    if(overCenter(d.obj, display, 6)){ d.grabbed=true; vcur.classList.add('grab'); toast('잡았어요 — 누른 채로 칸까지 끌어요'); }
+  }
+  function dragUp(){     // 손을 떼면 그 자리에 놓음 (칸 안이면 성공)
+    const d=dragData; if(!d || !d.grabbed) return;
+    d.grabbed=false; vcur.classList.remove('grab');
+    if(overCenter(d.zone, {x:d.obj.cx,y:d.obj.cy}, -d.obj.size/2+6)){ d.placed=true; succeed(); }
+    else { stats.drag.drop++; setExtra(stats.drag.drop); toast('그 자리에 떨어졌어요 — 다시 잡아보세요'); }
+  }
+
+  /* ---- 메인 루프 ---- */
+  function loop(now){
+    if(!running) return;
+    const dt = Math.min(0.033, (now-lastT)/1000); lastT=now;
+    display = Distort.step(dt);
+    display.x = Math.max(0, Math.min(W, display.x));
+    display.y = Math.max(0, Math.min(H, display.y));
+    vcur.style.left = display.x+'px'; vcur.style.top = display.y+'px';
+    document.getElementById('mTime').textContent = ((now-startTime)/1000).toFixed(1)+'s';
+
+    const id = MISSIONS[missionIdx].id;
+    if(id==='drag' && dragData && dragData.grabbed){ dragData.obj.cx=display.x; dragData.obj.cy=display.y; }
+    if(id==='path') updatePath(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function updatePath(dt){
+    const d=pathData; if(!d) return;
+    const start=d.pts[0], end=d.pts[d.pts.length-1];
+    if(!d.started){ if(dist(display,start)<36) d.started=true; return; }
+    const c = pathClosest(display, d);
+    const off = c.dd > d.band;
+    if(off){
+      d.offMs += dt*1000; stats.path.offMs=d.offMs;
+      d.flashUntil = performance.now()+220;   // 이탈 중에는 가장자리에 빨간빛 유지
+      if(!d.wasOff){ d.wasOff=true; stats.path.off++; setExtra(stats.path.off); toast('길을 벗어났어요 — 길 안으로 돌아오세요'); }
+    } else {
+      d.wasOff=false;
+      // 진행도는 '마지막 지점 바로 다음'에서만 이어서 차오름 → 앞으로 건너뛰면 인정 안 됨
+      if(c.frac > d.prog && c.frac - d.prog < 0.05) d.prog = c.frac;
+    }
+    d.atEnd = dist(display,end)<40;
+  }
+  // 경로상 가장 가까운 점까지의 거리(dd)와 경로 진행률(frac 0~1)
+  function pathClosest(pt, d){
+    let best={dd:1e9, frac:0};
+    for(let i=0;i<d.pts.length-1;i++){
+      const a=d.pts[i], b=d.pts[i+1], dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
+      let t = l2 ? ((pt.x-a.x)*dx+(pt.y-a.y)*dy)/l2 : 0; t=Math.max(0,Math.min(1,t));
+      const px=a.x+t*dx, py=a.y+t*dy, dd=Math.hypot(pt.x-px, pt.y-py);
+      if(dd<best.dd){ best.dd=dd; best.frac=(d.cum[i]+t*(d.cum[i+1]-d.cum[i]))/d.total; }
+    }
+    return best;
+  }
+
+  /* ---- 렌더링 ---- */
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    const id = MISSIONS[missionIdx].id;
+    if(id==='drag' && dragData){
+      const d=dragData;
+      // 목표 칸
+      ctx.setLineDash([8,6]); ctx.strokeStyle=getCss('--warn'); ctx.lineWidth=3;
+      roundRect(d.zone.cx-d.zone.size/2, d.zone.cy-d.zone.size/2, d.zone.size, d.zone.size, 12); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle='rgba(255,176,32,.10)';
+      roundRect(d.zone.cx-d.zone.size/2, d.zone.cy-d.zone.size/2, d.zone.size, d.zone.size, 12); ctx.fill();
+      // 상자 (간단한 3D 상자 일러스트, 잡으면 밝게)
+      drawBox(d.obj.cx, d.obj.cy, d.obj.size, d.grabbed);
+    }
+    else if(id==='path' && pathData){
+      const d=pathData;
+      ctx.lineCap='round'; ctx.lineJoin='round';
+      // 이탈 중이면 밴드보다 넓은 빨간빛 테두리를 먼저 깔아 가장자리에 빨간빛이 비치게 함
+      if(d.flashUntil && performance.now() < d.flashUntil){
+        ctx.save();
+        ctx.shadowColor='rgba(255,70,90,0.9)'; ctx.shadowBlur=16;
+        ctx.strokeStyle='rgba(255,70,90,0.95)'; ctx.lineWidth=d.band*2+10; strokePath(d.pts);
+        ctx.restore();
+      }
+      ctx.strokeStyle=getCss('--path'); ctx.lineWidth=d.band*2; strokePath(d.pts);
+      ctx.strokeStyle = d.started?getCss('--pathhi'):'#4a5568'; ctx.lineWidth=3; strokePath(d.pts);
+      if(d.prog>0){ ctx.strokeStyle=getCss('--good'); ctx.lineWidth=5; strokePathUpto(d, d.prog); }
+      marker(d.pts[0], d.started?getCss('--good'):getCss('--accent'), '출발');
+      marker(d.pts[d.pts.length-1], d.atEnd?getCss('--good'):getCss('--warn'), '도착', d.atEnd);
+    }
+  }
+  function strokePath(pts){ ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y);
+    for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y); ctx.stroke(); }
+  // 진행률(frac)까지의 경로만 그림
+  function strokePathUpto(d, frac){
+    const target=frac*d.total; ctx.beginPath(); ctx.moveTo(d.pts[0].x,d.pts[0].y);
+    for(let i=1;i<d.pts.length;i++){
+      const segLen=d.cum[i]-d.cum[i-1];
+      if(d.cum[i]<=target){ ctx.lineTo(d.pts[i].x,d.pts[i].y); }
+      else { const t=(target-d.cum[i-1])/segLen;
+        ctx.lineTo(d.pts[i-1].x+(d.pts[i].x-d.pts[i-1].x)*t, d.pts[i-1].y+(d.pts[i].y-d.pts[i-1].y)*t); break; }
+    }
+    ctx.stroke();
+  }
+  function marker(p,color,label,big){
+    const r = big?23:17;
+    if(big){ ctx.save(); ctx.shadowColor=color; ctx.shadowBlur=20; }
+    ctx.fillStyle=color; ctx.beginPath(); ctx.arc(p.x,p.y,r,0,7); ctx.fill();
+    if(big){ ctx.restore(); }
+    ctx.fillStyle='#0b0d12'; ctx.font='11px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.fillText(label, p.x, p.y);
+  }
+  // 간단한 택배 상자 일러스트
+  function drawBox(cx,cy,s,grabbed){
+    const s2=s/2, d=s*0.26;
+    const fx=cx-s2, fy=cy-s2+d, fw=s-d, fh=s-d;    // 정면 면
+    const col = grabbed
+      ? { top:'#ffd9a0', right:'#d69a55', front:'#f0c081', tape:'#e7ad63', line:'#b9863f' }
+      : { top:'#e4b57c', right:'#a9743f', front:'#cf9a5e', tape:'#c1894a', line:'#8a5c2e' };
+    ctx.save();
+    ctx.lineJoin='round';
+    // 윗면
+    ctx.fillStyle=col.top; ctx.beginPath();
+    ctx.moveTo(fx,fy); ctx.lineTo(fx+d,fy-d); ctx.lineTo(fx+d+fw,fy-d); ctx.lineTo(fx+fw,fy); ctx.closePath(); ctx.fill();
+    // 오른쪽 옆면
+    ctx.fillStyle=col.right; ctx.beginPath();
+    ctx.moveTo(fx+fw,fy); ctx.lineTo(fx+fw+d,fy-d); ctx.lineTo(fx+fw+d,fy-d+fh); ctx.lineTo(fx+fw,fy+fh); ctx.closePath(); ctx.fill();
+    // 정면
+    ctx.fillStyle=col.front; ctx.fillRect(fx,fy,fw,fh);
+    // 테이프(정면 가로 띠)
+    ctx.fillStyle=col.tape; ctx.fillRect(fx, fy+fh*0.40, fw, fh*0.20);
+    // 외곽선 + 윗면 접합선
+    ctx.strokeStyle=col.line; ctx.lineWidth=Math.max(1.5, s*0.02);
+    ctx.strokeRect(fx,fy,fw,fh);
+    ctx.beginPath(); ctx.moveTo(fx+fw/2, fy); ctx.lineTo(fx+fw/2+d, fy-d); ctx.stroke();
+    ctx.restore();
+  }
+  function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y);
+    ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+  /* ---- 성공 → 다음 / 완료 ---- */
+  function succeed(){
+    running=false;
+    const elapsed=(performance.now()-startTime)/1000;
+    stats[MISSIONS[missionIdx].id].time = elapsed;
+    toast('성공! 🎉');
+    setTimeout(()=>{
+      if(missionIdx < MISSIONS.length-1) startMission(missionIdx+1);
+      else showResults();                // 모든 미션 완료 → 결과 분석
+    }, 750);
+  }
+
+  /* ---- 결과 분석 ---- */
+  const BASE = { click:1.6, doubleclick:2.2, drag:3.5, path:6.0 };
+  function showResults(){
+    show('s-results');
+    const cards=document.getElementById('rCards'); cards.innerHTML='';
+    const cR=stats.click.time/BASE.click, dcR=stats.doubleclick.time/BASE.doubleclick,
+          drR=stats.drag.time/BASE.drag, pR=stats.path.time/BASE.path;
+
+    cards.appendChild(card('미션 1 · 작은 버튼 누르기', [
+      ['걸린 시간', stats.click.time.toFixed(1)+'s', `일반 대비 ${cR.toFixed(1)}배`, clamp(cR/5)],
+      ['빗나간 클릭', stats.click.miss+'회', stats.click.miss>0?'정밀 조작 실패':'완벽', clamp(stats.click.miss/6)],
+    ]));
+    cards.appendChild(card('미션 2 · 빠르게 두 번 클릭', [
+      ['걸린 시간', stats.doubleclick.time.toFixed(1)+'s', `일반 대비 ${dcR.toFixed(1)}배`, clamp(dcR/5)],
+      ['타이밍 실패', stats.doubleclick.fail+'회', stats.doubleclick.fail>0?'연속 클릭 어려움':'완벽', clamp(stats.doubleclick.fail/6)],
+    ]));
+    cards.appendChild(card('미션 3 · 드래그 & 드롭', [
+      ['걸린 시간', stats.drag.time.toFixed(1)+'s', `일반 대비 ${drR.toFixed(1)}배`, clamp(drR/5)],
+      ['놓침', stats.drag.drop+'회', stats.drag.drop>0?'잡기/놓기 실패':'완벽', clamp(stats.drag.drop/6)],
+    ]));
+    cards.appendChild(card('미션 4 · 길 따라가기', [
+      ['걸린 시간', stats.path.time.toFixed(1)+'s', `일반 대비 ${pR.toFixed(1)}배`, clamp(pR/5)],
+      ['경로 이탈', stats.path.off+'회', (stats.path.offMs/1000).toFixed(1)+'초 이탈', clamp(stats.path.off/8)],
+    ]));
+
+    const hard = cR>2||dcR>2||drR>2||pR>2 || stats.click.miss>2 || stats.doubleclick.fail>2 || stats.drag.drop>2 || stats.path.off>3;
+    document.getElementById('rHeadline').textContent = hard ? '생각보다 훨씬 힘들었죠?' : '그래도 꽤 잘 해내셨네요';
+    submitStats({ stats, ratios:{cR,dcR,drR,pR} });
+  }
+  function card(title, rows){
+    const el=document.createElement('div'); el.className='card';
+    el.innerHTML = `<h2 style="font-size:16px;margin-bottom:10px;">${title}</h2>` +
+      rows.map(([k,v,note,frac])=>`
+        <div class="row"><span>${k}</span><span class="v${frac>0.35?' warn':''}">${v}</span></div>
+        <p class="note">${note}</p>
+        <div class="bar"><span style="width:${Math.round(frac*100)}%"></span></div>`).join('');
+    return el;
+  }
+
+  /* ---- 익명 통계 서버 전송 (자리만 준비) ---- */
+  async function submitStats(payload){
+    const sync=document.getElementById('rSync');
+    try{
+      await fetch('/api/stats', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ v:1, ts:Date.now(), ua:navigator.userAgent, data:payload }) });
+      sync.textContent='익명 통계가 전송되었습니다.';
+    }catch(e){ sync.textContent='(프로토타입: 통계 서버 미연결 — 로컬에서만 표시됩니다.)'; }
+  }
+
+  // 결과 → 소개글(취지 + 결과 서술 + 장애 설명)
+  function gotoPurpose(){
+    const s=stats;
+    const totalTime = s.click.time+s.doubleclick.time+s.drag.time+s.path.time;
+    const mistakes = s.click.miss+s.doubleclick.fail+s.drag.drop+s.path.off;
+    document.getElementById('pSummary').textContent = mistakes>=6 ? '많이 답답하셨죠?' : '조금 불편하셨나요?';
+    document.getElementById('pResultLine').innerHTML =
+      `네 가지 임무를 마치는 데 <b>${totalTime.toFixed(1)}초</b>가 걸렸고, `+
+      `목표를 빗나가거나 길을 벗어난 것이 <b>${mistakes}번</b>이었습니다. `+
+      (mistakes>=6||totalTime>30 ? '평소의 마우스질과는 사뭇 다르셨을 거예요.' : '생각보다 쉽지 않으셨을 거예요.');
+    show('s-purpose');
+  }
+  function gotoProduct(){ show('s-product'); requestAnimationFrame(startProduct); }
+
+  // 제품 원형 사진 데이터 (img 경로를 넣으면 사진이, 없으면 라벨이 표시됨)
+  // feature는 화면에서 직접 입력할 수 있고, 입력한 내용은 브라우저에 저장됩니다.
+  const PRODUCT = [
+    // 사진1 (좌상단): 후면 클릭 대체 버튼
+    { label:'사진 ①', img:'images/button.png',
+      feature:'일반적인 마우스 버튼 클릭에 어려움을 겪는 사용자를 위해, 손을 쥐었을 때 검지가 자연스럽게 닿는 후면에 마우스 클릭 대체 버튼을 배치하여 신체적 부담을 대폭 줄였습니다.' },
+    // 사진2 (중앙, 큼): 조이스틱형 마우스 본체
+    { label:'사진 ②', img:'images/joystick.png',
+      feature:'손을 쥐거나 힘을 주기 어려운 장애인 사용자를 위해 자연스러운 밀착감을 제공하는 인체공학적으로 디자인된 조이스틱형 마우스입니다. 최소한의 움직임으로도 정밀한 제어가 가능해 누구나 장벽 없이 디지털 환경과 상호작용할 수 있도록 돕습니다.' },
+    // 사진3 (우하단): 반응 속도 맞춤형 슬라이더
+    { label:'사진 ③', img:'images/slider.png',
+      feature:'사용자 개개인의 손 움직임 범위와 근력에 맞춰 조이스틱의 반응 속도를 세밀하게 설정할 수 있는 맞춤형 슬라이더입니다. 개인의 신체적 특성에 최적화된 조작 환경을 제공합니다.' },
+  ];
+  let prodRAF=0, bubbles=[];
+
+  // 키를 v2로 올려 예전에 저장돼 기본값을 덮던 값을 무시
+  function saveFeature(i, text){ try{ localStorage.setItem('mm_feat_v2_'+i, text); }catch(e){} }
+  function loadFeature(i, fallback){ try{ const v=localStorage.getItem('mm_feat_v2_'+i); return (v && v.trim())?v:fallback; }catch(e){ return fallback; } }
+  function saveImg(i, data){ try{ localStorage.setItem('mm_img_v2_'+i, data); }
+    catch(e){ alert('이미지가 너무 커서 저장하지 못했습니다. 더 작은 사진을 사용해 주세요.'); } }
+  function loadImg(i, fallback){ try{ const v=localStorage.getItem('mm_img_v2_'+i); return v?v:(fallback||''); }catch(e){ return fallback||''; } }
+  function circleInner(img, label){
+    return img ? `<img src="${img}" alt="">` : `<span class="ph">＋<br>${label}<br>업로드</span>`;
+  }
+
+  function startProduct(){
+    stopProduct();
+    const m=document.getElementById('marquee'); m.innerHTML='';
+    const marqW = m.clientWidth || W || 360;
+    const marqH = m.clientHeight || 460;
+    const cS = Math.min(460, Math.floor(Math.min(marqW, marqH) * 0.66));  // 중앙(사진2) 크게
+    const sS = Math.round(cS * 0.55);                                     // 코너(사진1·3)
+    const cLeft = (marqW - cS)/2, cTop = (marqH - cS)/2;
+    const OV = Math.round(sS * 0.16);                                     // 끝부분만 살짝 겹치게
+    // 사진1: 좌상단·중앙 뒤로(z1) / 사진2: 중앙 큼(z2) / 사진3: 우하단·중앙 위로(z3)
+    const LAYOUT = [
+      { size:sS, left: cLeft + OV - sS,  top: cTop + OV - sS,  z:1, tipUp:false },
+      { size:cS, left: cLeft,            top: cTop,            z:2, tipUp:false },
+      { size:sS, left: cLeft + cS - OV,  top: cTop + cS - OV,  z:3, tipUp:true  },
+    ];
+    bubbles = PRODUCT.map((p,i)=>{
+      const L = LAYOUT[i] || LAYOUT[0];
+      const el=document.createElement('div'); el.className='bubble';
+      el.style.setProperty('--d', L.size+'px');
+      el.style.left = L.left+'px';
+      el.style.top  = L.top+'px';
+      el.style.zIndex = L.z;
+      el.style.animationDuration = (4.6 + i*0.8)+'s';       // 원마다 다른 리듬으로 부유
+      el.style.animationDelay = (i*0.6)+'s';
+      if(L.tipUp) el.classList.add('tip-up');               // 아래쪽 원은 말풍선을 위로
+      const savedImg = loadImg(i, p.img);
+      const feat = loadFeature(i, p.feature);
+      el.innerHTML =
+        `<div class="circle">${circleInner(savedImg, p.label)}</div>`+
+        `<div class="tip" contenteditable="true" data-ph="여기에 기능 설명을 입력하세요">${feat}</div>`+
+        `<input type="file" accept="image/*" class="uploader" hidden>`;
+      m.appendChild(el);
+      const tip = el.querySelector('.tip');
+      const circle = el.querySelector('.circle');
+      const uploader = el.querySelector('.uploader');
+      tip.addEventListener('blur',  ()=> saveFeature(i, tip.innerText.trim()));
+      tip.addEventListener('input', ()=> saveFeature(i, tip.innerText.trim()));
+      tip.addEventListener('mousedown', (e)=> e.stopPropagation());
+      // 원을 클릭하면 사진 업로드
+      circle.addEventListener('click', ()=> uploader.click());
+      uploader.addEventListener('change', ()=>{
+        const f=uploader.files && uploader.files[0]; if(!f) return;
+        const r=new FileReader();
+        r.onload=()=>{ circle.innerHTML=circleInner(r.result, p.label); saveImg(i, r.result); };
+        r.readAsDataURL(f);
+      });
+      return el;
+    });
+  }
+  function stopProduct(){ if(prodRAF){ cancelAnimationFrame(prodRAF); prodRAF=0; } bubbles=[]; }
+
+  function reset(){ stopProduct(); stats=EMPTY_STATS(); show('s-start'); }
+
+  /* ---- 유틸 ---- */
+  function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+  function clamp(v){ return Math.max(0, Math.min(1, v)); }
+  function distToPath(pt, pts){ let m=1e9;
+    for(let i=0;i<pts.length-1;i++) m=Math.min(m, segDist(pt,pts[i],pts[i+1])); return m; }
+  function segDist(p,a,b){ const dx=b.x-a.x, dy=b.y-a.y, l2=dx*dx+dy*dy;
+    if(l2===0) return dist(p,a);
+    let t=((p.x-a.x)*dx+(p.y-a.y)*dy)/l2; t=Math.max(0,Math.min(1,t));
+    return dist(p,{x:a.x+t*dx, y:a.y+t*dy}); }
+  function getCss(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+  return { startMission, restartMission, showResults, gotoPurpose, gotoProduct, reset };
+})();
+</script>
+</body>
+</html>
